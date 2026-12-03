@@ -42,20 +42,17 @@ type IGroup interface {
 	HasGFWList() bool
 }
 
-// upstreamProxy 根据单条 upstream 的 proxy 配置决定是否使用 socks5。
-// nil/false 表示直连；true 表示走全局或 group 的 socks5。
-// 只有全局或 group 配置了 socks5 时才允许设置 proxy。
-func upstreamProxy(proxyDialer proxy.Dialer, groupName string, u config.Upstream) (proxy.Dialer, error) {
-	if u.Proxy == nil {
+// upstreamProxy 根据单条 upstream 的 proxy 配置决定是否使用全局 socks5。
+// 只有 proxy: true 才走全局 socks5；不写/false 直连。
+// proxy: true 但未配置全局 socks5 时报错。
+func upstreamProxy(globalProxy proxy.Dialer, groupName string, u config.Upstream) (proxy.Dialer, error) {
+	if !u.Proxy {
 		return nil, nil
 	}
-	if proxyDialer == nil {
-		return nil, fmt.Errorf("group %s: upstream %q sets proxy but no socks5 is configured", groupName, u.String())
+	if globalProxy == nil {
+		return nil, fmt.Errorf("group %s: upstream %q sets proxy but no global socks5 is configured", groupName, u.String())
 	}
-	if *u.Proxy {
-		return proxyDialer, nil
-	}
-	return nil, nil
+	return globalProxy, nil
 }
 
 func BuildGroups(globalConf config.Conf) (map[string]IGroup, error) {
@@ -177,27 +174,12 @@ func BuildGroups(globalConf config.Conf) (map[string]IGroup, error) {
 			})
 		}
 
-		// proxy: group socks5 overrides global socks5
-		var groupProxy proxy.Dialer
-		if conf.Socks5 != "" {
-			dialer, err := proxy.SOCKS5("tcp", conf.Socks5, nil, proxy.Direct)
-			if err != nil {
-				return nil, fmt.Errorf("build socks5 proxy %q failed: %w", conf.Socks5, err)
+		// gfwlist download proxy: only explicit true uses global socks5
+		if conf.GFWListProxy {
+			if globalProxy == nil {
+				return nil, fmt.Errorf("group %s: gfwlist_proxy is true but no global socks5 is configured", name)
 			}
-			logrus.Debugf("set proxy(%s) for group %s", conf.Socks5, name)
-			g.proxy = dialer
-			groupProxy = dialer
-		}
-		effectiveProxy := groupProxy
-		if effectiveProxy == nil {
-			effectiveProxy = globalProxy
-		}
-		// gfwlist download proxy: default follow effective proxy; explicit false = direct
-		if conf.GFWListProxy == nil || *conf.GFWListProxy {
-			if conf.GFWListProxy != nil && effectiveProxy == nil {
-				return nil, fmt.Errorf("group %s: gfwlist_proxy is true but no socks5 is configured", name)
-			}
-			g.gfwListProxy = effectiveProxy
+			g.gfwListProxy = globalProxy
 		}
 		// caller
 		var callers []Caller
@@ -210,7 +192,7 @@ func BuildGroups(globalConf config.Conf) (map[string]IGroup, error) {
 			if addr == "" {
 				continue
 			}
-			dialer, err := upstreamProxy(effectiveProxy, name, upstream)
+			dialer, err := upstreamProxy(globalProxy, name, upstream)
 			if err != nil {
 				return nil, err
 			}
@@ -228,7 +210,7 @@ func BuildGroups(globalConf config.Conf) (map[string]IGroup, error) {
 			if addr == "" || serverName == "" {
 				continue
 			}
-			dialer, err := upstreamProxy(effectiveProxy, name, upstream)
+			dialer, err := upstreamProxy(globalProxy, name, upstream)
 			if err != nil {
 				return nil, err
 			}
@@ -240,7 +222,7 @@ func BuildGroups(globalConf config.Conf) (map[string]IGroup, error) {
 			if addr == "" {
 				continue
 			}
-			dialer, err := upstreamProxy(effectiveProxy, name, upstream)
+			dialer, err := upstreamProxy(globalProxy, name, upstream)
 			if err != nil {
 				return nil, err
 			}
@@ -332,7 +314,6 @@ type groupImpl struct {
 	noCookie bool              // 是否删除请求中的cookie
 	withECS  *dns.EDNS0_SUBNET // 是否在请求中附加ECS信息
 
-	proxy       proxy.Dialer
 	hijackRules []hijackRule
 
 	fastestIP   bool // 是否对响应中的IP地址进行测速，找出ping值最低的IP地址

@@ -84,30 +84,30 @@
   # ...
   ```
 
-4. 使用socks5代理转发DNS请求（支持全局/组级配置与按单条上游覆盖）
+4. 使用全局 socks5 代理转发 DNS 请求（按单条上游显式开启）
   ```yaml
   # ...
   socks5: "127.0.0.1:1080"   # 可选：全局 socks5 代理
   groups:
     dirty:
-      # socks5: "127.0.0.1:1080"   # 可选：覆盖全局
+      gfwlist_proxy: true      # 下载 gfwlist 走全局 socks5（可选）
       dns:
-        - "223.5.5.5"               # 不写 proxy，直连
+        - "223.5.5.5"          # 不写 proxy，直连
         - addr: "8.8.8.8"
-          proxy: true               # 走全局/组 socks5
+          proxy: true          # 显式走全局 socks5
       doh:
-        - url: "https://dns.google/dns-query"
-          proxy: true               # 走全局/组 socks5
-        - url: "https://doh.pub/dns-query"
-          proxy: false              # 直连
-        - url: "https://doh.okcat.cc.cd/dns-query"   # 不写，直连
+        - addr: "https://dns.google/dns-query"
+          proxy: true          # 走全局 socks5
+        - addr: "https://doh.pub/dns-query"
+          # 不写 proxy，直连
+        - addr: "https://doh.okcat.cc.cd/dns-query"   # 不写，直连
       # ...
   ```
 
-  `proxy` 语义：不写 = 直连；`true` = 走全局或组 `socks5`；`false` = 直连。
-  组内 `socks5` 优先于全局 `socks5`。
-  只有全局或组里配置了 `socks5` 时才允许给单条 upstream 写 `proxy`，否则启动报错。
-  `gfwlist_proxy`（可选）：下载 `gfwlist_url` 时是否走代理；不写 = 跟随全局/组 `socks5`，`false` = 强制直连，`true` = 强制走代理（未配置 socks5 会报错）。
+  `proxy` 语义：只有 `true` 才走全局 `socks5`；不写或 `false` 都直连。
+  组内不再支持 `socks5`，代理统一在顶层 `socks5` 配置。
+  `proxy: true` 但未配置全局 `socks5` 时启动报错。
+  `gfwlist_proxy`（可选）：只有 `true` 才走全局 `socks5`；不写或 `false` 直连（未配置 `socks5` 且为 `true` 会报错）。
   也兼容旧的纯字符串写法，如 `dns: ["8.8.8.8"]` / `doh: ["https://dns.google/dns-query"]`。
 
 5. 使用DoH上游（支持域名或IP地址，域名会同时解析A/AAAA记录）

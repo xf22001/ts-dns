@@ -18,8 +18,7 @@ func TestGroup_GFWListProxy(t *testing.T) {
 	var c Conf
 	err := yaml.Unmarshal([]byte("groups:\n  g:\n    gfwlist_proxy: false\n"), &c)
 	assert.Nil(t, err)
-	assert.NotNil(t, c.Groups["g"].GFWListProxy)
-	assert.False(t, *c.Groups["g"].GFWListProxy)
+	assert.False(t, c.Groups["g"].GFWListProxy)
 }
 
 func TestStringSlice_UnmarshalYAML(t *testing.T) {
@@ -107,7 +106,7 @@ func TestUpstreams_UnmarshalYAML(t *testing.T) {
   - addr: 1.1.1.1
     proxy: false
   - addr: 2.2.2.2
-  - url: https://dns.google/dns-query
+  - addr: https://dns.google/dns-query
     proxy: true`
 		var ts struct {
 			Values Upstreams `yaml:"values"`
@@ -116,16 +115,14 @@ func TestUpstreams_UnmarshalYAML(t *testing.T) {
 		assert.Nil(t, err)
 		assert.Len(t, ts.Values, 3)
 		assert.Equal(t, "1.1.1.1", ts.Values[0].String())
-		assert.NotNil(t, ts.Values[0].Proxy)
-		assert.False(t, *ts.Values[0].Proxy)
-		assert.Nil(t, ts.Values[1].Proxy)
+		assert.False(t, ts.Values[0].Proxy)
+		assert.False(t, ts.Values[1].Proxy)
 		assert.Equal(t, "https://dns.google/dns-query", ts.Values[2].String())
-		assert.NotNil(t, ts.Values[2].Proxy)
-		assert.True(t, *ts.Values[2].Proxy)
+		assert.True(t, ts.Values[2].Proxy)
 	})
 
 	t.Run("single mapping", func(t *testing.T) {
-		raw := `values: {url: "https://dns.google/dns-query", proxy: false}`
+		raw := `values: {addr: "https://dns.google/dns-query", proxy: false}`
 		var ts struct {
 			Values Upstreams `yaml:"values"`
 		}
@@ -133,7 +130,7 @@ func TestUpstreams_UnmarshalYAML(t *testing.T) {
 		assert.Nil(t, err)
 		assert.Len(t, ts.Values, 1)
 		assert.Equal(t, "https://dns.google/dns-query", ts.Values[0].String())
-		assert.False(t, *ts.Values[0].Proxy)
+		assert.False(t, ts.Values[0].Proxy)
 	})
 
 	t.Run("invalid mapping", func(t *testing.T) {
@@ -145,8 +142,8 @@ func TestUpstreams_UnmarshalYAML(t *testing.T) {
 		assert.NotNil(t, err)
 	})
 
-	t.Run("both addr and url", func(t *testing.T) {
-		raw := `values: {addr: 1.1.1.1, url: "https://dns.google/dns-query"}`
+	t.Run("missing addr", func(t *testing.T) {
+		raw := `values: {proxy: true}`
 		var ts struct {
 			Values Upstreams `yaml:"values"`
 		}
@@ -176,7 +173,6 @@ values: [*u]`
 		assert.Equal(t, "1.1.1.1", ts.Up.String())
 		assert.Len(t, ts.Values, 1)
 		assert.Equal(t, "1.1.1.1", ts.Values[0].String())
-		assert.NotNil(t, ts.Values[0].Proxy)
-		assert.False(t, *ts.Values[0].Proxy)
+		assert.False(t, ts.Values[0].Proxy)
 	})
 }

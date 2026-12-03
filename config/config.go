@@ -35,24 +35,20 @@ func (s StringSlice) MarshalYAML() (interface{}, error) {
 }
 
 // Upstream 表示一条上游 DNS 服务（明文 DNS / DoT / DoH）。
-// Proxy 为 nil 时直连；true 表示走全局/组 socks5；false 表示直连。
-// 只有在全局或所在 group 配置了 socks5 时才允许设置 Proxy。
+// Addr 可以是 IP:port、IP@serverName 或 https://...；Proxy 为 true 时走全局 socks5。
+// 只有配置了全局 socks5 时才允许设置 Proxy=true。
 type Upstream struct {
 	Addr  string `yaml:"addr"`
-	URL   string `yaml:"url"`
-	Proxy *bool  `yaml:"proxy"`
+	Proxy bool   `yaml:"proxy"`
 }
 
 func (u Upstream) String() string {
-	if u.URL != "" {
-		return u.URL
-	}
 	return u.Addr
 }
 
 // UnmarshalYAML 支持两种写法：
 //   - "1.1.1.1" 或 "https://dns.google/dns-query"
-//   - {addr: "1.1.1.1", proxy: false} / {url: "https://...", proxy: true}
+//   - {addr: "1.1.1.1", proxy: true} / {addr: "https://...", proxy: true}
 func (u *Upstream) UnmarshalYAML(value *yaml.Node) error {
 	if value.Tag == "!!null" {
 		*u = Upstream{}
@@ -70,19 +66,15 @@ func (u *Upstream) UnmarshalYAML(value *yaml.Node) error {
 	}
 	var raw struct {
 		Addr  string `yaml:"addr"`
-		URL   string `yaml:"url"`
-		Proxy *bool  `yaml:"proxy"`
+		Proxy bool   `yaml:"proxy"`
 	}
 	if err := value.Decode(&raw); err != nil {
 		return err
 	}
-	if raw.Addr == "" && raw.URL == "" {
-		return fmt.Errorf("line %d: upstream requires addr or url", value.Line)
+	if raw.Addr == "" {
+		return fmt.Errorf("line %d: upstream requires addr", value.Line)
 	}
-	if raw.Addr != "" && raw.URL != "" {
-		return fmt.Errorf("line %d: upstream cannot have both addr and url", value.Line)
-	}
-	u.Addr, u.URL, u.Proxy = raw.Addr, raw.URL, raw.Proxy
+	u.Addr, u.Proxy = raw.Addr, raw.Proxy
 	return nil
 }
 
@@ -126,7 +118,7 @@ type Conf struct {
 	Cache      CacheConf              `yaml:"cache"`
 	Global     GlobalConf             `yaml:"global"`
 
-	Socks5 string `yaml:"socks5"` // 全局 socks5 代理；组内 socks5 可覆盖
+	Socks5 string `yaml:"socks5"` // 全局 socks5 代理；单条 upstream 需显式 proxy: true 才走代理
 
 	Groups        map[string]Group          `yaml:"groups"`
 	DisableIPv6   bool                      `yaml:"disable_ipv6"`
@@ -170,10 +162,8 @@ type Group struct {
 	GFWListFile   string   `yaml:"gfwlist_file"`
 	GFWListURL    string   `yaml:"gfwlist_url"`
 	GFWListUpdate string   `yaml:"gfwlist_update"` // gfwlist_url 更新周期，支持 m/h/d（如 30m、1h、2d），默认 1h
-	GFWListProxy  *bool    `yaml:"gfwlist_proxy"`  // 下载 gfwlist 是否走代理；nil 跟随全局/组 socks5，false 直连
+	GFWListProxy  bool     `yaml:"gfwlist_proxy"`  // 下载 gfwlist 是否走全局 socks5；true 才走，不写/false 直连
 	Fallback      bool     `yaml:"fallback"`
-
-	Socks5 string `yaml:"socks5"`
 
 	DNS    Upstreams `yaml:"dns"`
 	DoT    Upstreams `yaml:"dot"`
