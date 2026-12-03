@@ -92,8 +92,8 @@
     dirty:
       # socks5: "127.0.0.1:1080"   # 可选：覆盖全局
       dns:
-        - "8.8.8.8"                 # 不写 proxy，直连
-        - addr: "223.5.5.5"
+        - "223.5.5.5"               # 不写 proxy，直连
+        - addr: "8.8.8.8"
           proxy: true               # 走全局/组 socks5
       doh:
         - url: "https://dns.google/dns-query"
