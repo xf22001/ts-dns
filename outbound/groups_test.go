@@ -41,7 +41,7 @@ func TestBuildGroups(t *testing.T) {
 	t.Run("fastest config", func(t *testing.T) {
 		groups, err := BuildGroups(config.Conf{Groups: map[string]config.Group{
 			"g1": {
-				DNS:                  []string{"1.1.1.1"},
+				DNS:                  config.Upstreams{{Addr: "1.1.1.1"}},
 				FastestIP:            true,
 				FastestPingTimeoutMs: 321,
 				FastestPingMaxIPs:    7,
@@ -157,7 +157,7 @@ func TestReplaceDomainSuffix(t *testing.T) {
 func TestBuildGroups_HijackValidation(t *testing.T) {
 	groups, err := BuildGroups(config.Conf{Groups: map[string]config.Group{
 		"g1": {
-			DNS: []string{"1.1.1.1"},
+			DNS: config.Upstreams{{Addr: "1.1.1.1"}},
 			Hijack: []string{
 				"/a.com/b.com/",  // ok
 				"invalid",        // 格式错误

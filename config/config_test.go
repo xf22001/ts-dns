@@ -7,6 +7,13 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+func TestConf_GlobalSocks5(t *testing.T) {
+	var c Conf
+	err := yaml.Unmarshal([]byte("socks5: \"127.0.0.1:1080\"\n"), &c)
+	assert.Nil(t, err)
+	assert.Equal(t, "127.0.0.1:1080", c.Socks5)
+}
+
 func TestStringSlice_UnmarshalYAML(t *testing.T) {
 	type TestStruct struct {
 		Values StringSlice `yaml:"values"`
@@ -63,5 +70,105 @@ func TestStringSlice_MarshalYAML(t *testing.T) {
 		val, err := s.MarshalYAML()
 		assert.Nil(t, err)
 		assert.Equal(t, []string{}, val)
+	})
+}
+
+func TestUpstreams_UnmarshalYAML(t *testing.T) {
+	t.Run("legacy string list", func(t *testing.T) {
+		raw := `values: ["1.1.1.1", "2.2.2.2/tcp"]`
+		var ts struct {
+			Values Upstreams `yaml:"values"`
+		}
+		err := yaml.Unmarshal([]byte(raw), &ts)
+		assert.Nil(t, err)
+		assert.Equal(t, Upstreams{{Addr: "1.1.1.1"}, {Addr: "2.2.2.2/tcp"}}, ts.Values)
+	})
+
+	t.Run("single scalar", func(t *testing.T) {
+		raw := `values: 1.1.1.1`
+		var ts struct {
+			Values Upstreams `yaml:"values"`
+		}
+		err := yaml.Unmarshal([]byte(raw), &ts)
+		assert.Nil(t, err)
+		assert.Equal(t, Upstreams{{Addr: "1.1.1.1"}}, ts.Values)
+	})
+
+	t.Run("structured list with proxy", func(t *testing.T) {
+		raw := `values:
+  - addr: 1.1.1.1
+    proxy: false
+  - addr: 2.2.2.2
+  - url: https://dns.google/dns-query
+    proxy: true`
+		var ts struct {
+			Values Upstreams `yaml:"values"`
+		}
+		err := yaml.Unmarshal([]byte(raw), &ts)
+		assert.Nil(t, err)
+		assert.Len(t, ts.Values, 3)
+		assert.Equal(t, "1.1.1.1", ts.Values[0].String())
+		assert.NotNil(t, ts.Values[0].Proxy)
+		assert.False(t, *ts.Values[0].Proxy)
+		assert.Nil(t, ts.Values[1].Proxy)
+		assert.Equal(t, "https://dns.google/dns-query", ts.Values[2].String())
+		assert.NotNil(t, ts.Values[2].Proxy)
+		assert.True(t, *ts.Values[2].Proxy)
+	})
+
+	t.Run("single mapping", func(t *testing.T) {
+		raw := `values: {url: "https://dns.google/dns-query", proxy: false}`
+		var ts struct {
+			Values Upstreams `yaml:"values"`
+		}
+		err := yaml.Unmarshal([]byte(raw), &ts)
+		assert.Nil(t, err)
+		assert.Len(t, ts.Values, 1)
+		assert.Equal(t, "https://dns.google/dns-query", ts.Values[0].String())
+		assert.False(t, *ts.Values[0].Proxy)
+	})
+
+	t.Run("invalid mapping", func(t *testing.T) {
+		raw := `values: {foo: bar}`
+		var ts struct {
+			Values Upstreams `yaml:"values"`
+		}
+		err := yaml.Unmarshal([]byte(raw), &ts)
+		assert.NotNil(t, err)
+	})
+
+	t.Run("both addr and url", func(t *testing.T) {
+		raw := `values: {addr: 1.1.1.1, url: "https://dns.google/dns-query"}`
+		var ts struct {
+			Values Upstreams `yaml:"values"`
+		}
+		err := yaml.Unmarshal([]byte(raw), &ts)
+		assert.NotNil(t, err)
+	})
+
+	t.Run("null", func(t *testing.T) {
+		raw := `values:`
+		var ts struct {
+			Values Upstreams `yaml:"values"`
+		}
+		err := yaml.Unmarshal([]byte(raw), &ts)
+		assert.Nil(t, err)
+		assert.Nil(t, ts.Values)
+	})
+
+	t.Run("alias", func(t *testing.T) {
+		raw := `up: &u {addr: 1.1.1.1, proxy: false}
+values: [*u]`
+		var ts struct {
+			Up     Upstream  `yaml:"up"`
+			Values Upstreams `yaml:"values"`
+		}
+		err := yaml.Unmarshal([]byte(raw), &ts)
+		assert.Nil(t, err)
+		assert.Equal(t, "1.1.1.1", ts.Up.String())
+		assert.Len(t, ts.Values, 1)
+		assert.Equal(t, "1.1.1.1", ts.Values[0].String())
+		assert.NotNil(t, ts.Values[0].Proxy)
+		assert.False(t, *ts.Values[0].Proxy)
 	})
 }

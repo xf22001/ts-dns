@@ -42,8 +42,34 @@ type IGroup interface {
 	HasGFWList() bool
 }
 
+// upstreamProxy 根据单条 upstream 的 proxy 配置决定是否使用 socks5。
+// nil/false 表示直连；true 表示走全局或 group 的 socks5。
+// 只有全局或 group 配置了 socks5 时才允许设置 proxy。
+func upstreamProxy(proxyDialer proxy.Dialer, groupName string, u config.Upstream) (proxy.Dialer, error) {
+	if u.Proxy == nil {
+		return nil, nil
+	}
+	if proxyDialer == nil {
+		return nil, fmt.Errorf("group %s: upstream %q sets proxy but no socks5 is configured", groupName, u.String())
+	}
+	if *u.Proxy {
+		return proxyDialer, nil
+	}
+	return nil, nil
+}
+
 func BuildGroups(globalConf config.Conf) (map[string]IGroup, error) {
 	groups := make(map[string]IGroup, len(globalConf.Groups))
+	// global socks5 proxy (optional)
+	var globalProxy proxy.Dialer
+	if globalConf.Socks5 != "" {
+		dialer, err := proxy.SOCKS5("tcp", globalConf.Socks5, nil, proxy.Direct)
+		if err != nil {
+			return nil, fmt.Errorf("build global socks5 proxy %q failed: %w", globalConf.Socks5, err)
+		}
+		globalProxy = dialer
+		logrus.Debugf("set global proxy(%s)", globalConf.Socks5)
+	}
 	// check non-repeatable flag
 	seenGFWList, seenFallback := false, false
 	// build groups
@@ -151,7 +177,8 @@ func BuildGroups(globalConf config.Conf) (map[string]IGroup, error) {
 			})
 		}
 
-		// proxy
+		// proxy: group socks5 overrides global socks5
+		var groupProxy proxy.Dialer
 		if conf.Socks5 != "" {
 			dialer, err := proxy.SOCKS5("tcp", conf.Socks5, nil, proxy.Direct)
 			if err != nil {
@@ -159,33 +186,58 @@ func BuildGroups(globalConf config.Conf) (map[string]IGroup, error) {
 			}
 			logrus.Debugf("set proxy(%s) for group %s", conf.Socks5, name)
 			g.proxy = dialer
+			groupProxy = dialer
+		}
+		effectiveProxy := groupProxy
+		if effectiveProxy == nil {
+			effectiveProxy = globalProxy
 		}
 		// caller
 		var callers []Caller
-		for _, addr := range conf.DNS {
+		for _, upstream := range conf.DNS {
+			addr := upstream.String()
 			network := "udp"
 			if strings.HasSuffix(addr, "/tcp") {
 				addr, network = addr[:len(addr)-4], "tcp"
 			}
-			if addr != "" {
-				addr = ensurePort(addr, "53")
-				callers = append(callers, NewDNSCaller(addr, network, g.proxy))
+			if addr == "" {
+				continue
 			}
+			dialer, err := upstreamProxy(effectiveProxy, name, upstream)
+			if err != nil {
+				return nil, err
+			}
+			addr = ensurePort(addr, "53")
+			callers = append(callers, NewDNSCaller(addr, network, dialer))
 		}
-		for _, addr := range conf.DoT { // dns over tls服务器，格式为ip:port@serverName
+		for _, upstream := range conf.DoT { // dns over tls服务器，格式为ip:port@serverName
+			addr := upstream.String()
 			var serverName string
 			if arr := strings.Split(addr, "@"); len(arr) != 2 {
 				continue
 			} else {
 				addr, serverName = arr[0], arr[1]
 			}
-			if addr != "" && serverName != "" {
-				addr = ensurePort(addr, "853")
-				callers = append(callers, NewDoTCaller(addr, serverName, g.proxy))
+			if addr == "" || serverName == "" {
+				continue
 			}
+			dialer, err := upstreamProxy(effectiveProxy, name, upstream)
+			if err != nil {
+				return nil, err
+			}
+			addr = ensurePort(addr, "853")
+			callers = append(callers, NewDoTCaller(addr, serverName, dialer))
 		}
-		for _, addr := range conf.DoH { // dns over https服务器
-			caller, err := NewDoHCallerV2(addr, g.proxy)
+		for _, upstream := range conf.DoH { // dns over https服务器
+			addr := upstream.String()
+			if addr == "" {
+				continue
+			}
+			dialer, err := upstreamProxy(effectiveProxy, name, upstream)
+			if err != nil {
+				return nil, err
+			}
+			caller, err := NewDoHCallerV2(addr, dialer)
 			if err != nil {
 				return nil, fmt.Errorf("build doh caller %s failed: %w", addr, err)
 			}

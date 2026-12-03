@@ -34,11 +34,99 @@ func (s StringSlice) MarshalYAML() (interface{}, error) {
 	return []string(s), nil
 }
 
+// Upstream 表示一条上游 DNS 服务（明文 DNS / DoT / DoH）。
+// Proxy 为 nil 时直连；true 表示走全局/组 socks5；false 表示直连。
+// 只有在全局或所在 group 配置了 socks5 时才允许设置 Proxy。
+type Upstream struct {
+	Addr  string `yaml:"addr"`
+	URL   string `yaml:"url"`
+	Proxy *bool  `yaml:"proxy"`
+}
+
+func (u Upstream) String() string {
+	if u.URL != "" {
+		return u.URL
+	}
+	return u.Addr
+}
+
+// UnmarshalYAML 支持两种写法：
+//   - "1.1.1.1" 或 "https://dns.google/dns-query"
+//   - {addr: "1.1.1.1", proxy: false} / {url: "https://...", proxy: true}
+func (u *Upstream) UnmarshalYAML(value *yaml.Node) error {
+	if value.Tag == "!!null" {
+		*u = Upstream{}
+		return nil
+	}
+	if value.Kind == yaml.AliasNode {
+		return u.UnmarshalYAML(value.Alias)
+	}
+	if value.Kind == yaml.ScalarNode {
+		u.Addr = value.Value
+		return nil
+	}
+	if value.Kind != yaml.MappingNode {
+		return fmt.Errorf("line %d: cannot unmarshal %s into upstream", value.Line, value.ShortTag())
+	}
+	var raw struct {
+		Addr  string `yaml:"addr"`
+		URL   string `yaml:"url"`
+		Proxy *bool  `yaml:"proxy"`
+	}
+	if err := value.Decode(&raw); err != nil {
+		return err
+	}
+	if raw.Addr == "" && raw.URL == "" {
+		return fmt.Errorf("line %d: upstream requires addr or url", value.Line)
+	}
+	if raw.Addr != "" && raw.URL != "" {
+		return fmt.Errorf("line %d: upstream cannot have both addr and url", value.Line)
+	}
+	u.Addr, u.URL, u.Proxy = raw.Addr, raw.URL, raw.Proxy
+	return nil
+}
+
+// Upstreams 支持单个/多个 Upstream，也兼容旧的字符串列表写法。
+type Upstreams []Upstream
+
+func (us *Upstreams) UnmarshalYAML(value *yaml.Node) error {
+	if value.Tag == "!!null" {
+		*us = nil
+		return nil
+	}
+	if value.Kind == yaml.AliasNode {
+		return us.UnmarshalYAML(value.Alias)
+	}
+	switch value.Kind {
+	case yaml.ScalarNode:
+		*us = Upstreams{{Addr: value.Value}}
+		return nil
+	case yaml.MappingNode:
+		var u Upstream
+		if err := value.Decode(&u); err != nil {
+			return err
+		}
+		*us = Upstreams{u}
+		return nil
+	case yaml.SequenceNode:
+		var list []Upstream
+		if err := value.Decode(&list); err != nil {
+			return err
+		}
+		*us = list
+		return nil
+	default:
+		return fmt.Errorf("line %d: cannot unmarshal %s into upstreams", value.Line, value.ShortTag())
+	}
+}
+
 type Conf struct {
 	HostsFiles []string               `yaml:"hosts_files"`
 	Hosts      map[string]StringSlice `yaml:"hosts"`
 	Cache      CacheConf              `yaml:"cache"`
 	Global     GlobalConf             `yaml:"global"`
+
+	Socks5 string `yaml:"socks5"` // 全局 socks5 代理；组内 socks5 可覆盖
 
 	Groups        map[string]Group          `yaml:"groups"`
 	DisableIPv6   bool                      `yaml:"disable_ipv6"`
@@ -86,10 +174,10 @@ type Group struct {
 
 	Socks5 string `yaml:"socks5"`
 
-	DNS    []string `yaml:"dns"`
-	DoT    []string `yaml:"dot"`
-	DoH    []string `yaml:"doh"`
-	Hijack []string `yaml:"hijack"`
+	DNS    Upstreams `yaml:"dns"`
+	DoT    Upstreams `yaml:"dot"`
+	DoH    Upstreams `yaml:"doh"`
+	Hijack []string  `yaml:"hijack"`
 
 	FastestIP            bool `yaml:"fastest_ip"`
 	TCPPingPort          int  `yaml:"tcp_ping_port"`
