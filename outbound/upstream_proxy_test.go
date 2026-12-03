@@ -103,4 +103,23 @@ func TestBuildGroups_UpstreamProxy(t *testing.T) {
 		})
 		assert.Nil(t, err)
 	})
+	t.Run("gfwlist_proxy true without socks5", func(t *testing.T) {
+		_, err := BuildGroups(config.Conf{Groups: map[string]config.Group{
+			"g": {GFWListProxy: &tr},
+		}})
+		assert.NotNil(t, err)
+	})
+	t.Run("gfwlist_proxy true with global", func(t *testing.T) {
+		_, err := BuildGroups(config.Conf{
+			Socks5: "127.0.0.1:9",
+			Groups: map[string]config.Group{"g": {GFWListProxy: &tr}},
+		})
+		assert.Nil(t, err)
+	})
+	t.Run("gfwlist_proxy false without socks5", func(t *testing.T) {
+		_, err := BuildGroups(config.Conf{Groups: map[string]config.Group{
+			"g": {GFWListProxy: &f},
+		}})
+		assert.Nil(t, err)
+	})
 }

@@ -107,6 +107,7 @@
   `proxy` 语义：不写 = 直连；`true` = 走全局或组 `socks5`；`false` = 直连。
   组内 `socks5` 优先于全局 `socks5`。
   只有全局或组里配置了 `socks5` 时才允许给单条 upstream 写 `proxy`，否则启动报错。
+  `gfwlist_proxy`（可选）：下载 `gfwlist_url` 时是否走代理；不写 = 跟随全局/组 `socks5`，`false` = 强制直连，`true` = 强制走代理（未配置 socks5 会报错）。
   也兼容旧的纯字符串写法，如 `dns: ["8.8.8.8"]` / `doh: ["https://dns.google/dns-query"]`。
 
 5. 使用DoH上游（支持域名或IP地址，域名会同时解析A/AAAA记录）

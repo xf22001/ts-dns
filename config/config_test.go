@@ -14,6 +14,14 @@ func TestConf_GlobalSocks5(t *testing.T) {
 	assert.Equal(t, "127.0.0.1:1080", c.Socks5)
 }
 
+func TestGroup_GFWListProxy(t *testing.T) {
+	var c Conf
+	err := yaml.Unmarshal([]byte("groups:\n  g:\n    gfwlist_proxy: false\n"), &c)
+	assert.Nil(t, err)
+	assert.NotNil(t, c.Groups["g"].GFWListProxy)
+	assert.False(t, *c.Groups["g"].GFWListProxy)
+}
+
 func TestStringSlice_UnmarshalYAML(t *testing.T) {
 	type TestStruct struct {
 		Values StringSlice `yaml:"values"`

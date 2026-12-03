@@ -170,6 +170,7 @@ type Group struct {
 	GFWListFile   string   `yaml:"gfwlist_file"`
 	GFWListURL    string   `yaml:"gfwlist_url"`
 	GFWListUpdate string   `yaml:"gfwlist_update"` // gfwlist_url 更新周期，支持 m/h/d（如 30m、1h、2d），默认 1h
+	GFWListProxy  *bool    `yaml:"gfwlist_proxy"`  // 下载 gfwlist 是否走代理；nil 跟随全局/组 socks5，false 直连
 	Fallback      bool     `yaml:"fallback"`
 
 	Socks5 string `yaml:"socks5"`

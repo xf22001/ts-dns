@@ -192,6 +192,13 @@ func BuildGroups(globalConf config.Conf) (map[string]IGroup, error) {
 		if effectiveProxy == nil {
 			effectiveProxy = globalProxy
 		}
+		// gfwlist download proxy: default follow effective proxy; explicit false = direct
+		if conf.GFWListProxy == nil || *conf.GFWListProxy {
+			if conf.GFWListProxy != nil && effectiveProxy == nil {
+				return nil, fmt.Errorf("group %s: gfwlist_proxy is true but no socks5 is configured", name)
+			}
+			g.gfwListProxy = effectiveProxy
+		}
 		// caller
 		var callers []Caller
 		for _, upstream := range conf.DNS {
@@ -320,6 +327,7 @@ type groupImpl struct {
 	gfwListURL    string
 	gfwListFile   string        // 本地 gfwlist 文件路径
 	gfwListUpdate time.Duration // gfwlist_url 更新周期
+	gfwListProxy  proxy.Dialer  // gfwlist 下载代理；nil 表示直连
 
 	noCookie bool              // 是否删除请求中的cookie
 	withECS  *dns.EDNS0_SUBNET // 是否在请求中附加ECS信息
@@ -818,9 +826,9 @@ func (g *groupImpl) grabGFWList(ctx context.Context) []byte {
 	}
 	client := new(http.Client)
 	client.Timeout = 10 * time.Second
-	if g.proxy != nil {
+	if g.gfwListProxy != nil {
 		wrap := func(ctx context.Context, network, addr string) (net.Conn, error) {
-			return g.proxy.Dial(network, addr)
+			return g.gfwListProxy.Dial(network, addr)
 		}
 		client.Transport = &http.Transport{DialContext: wrap}
 	}
